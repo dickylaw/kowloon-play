@@ -151,6 +151,7 @@ kbd{display:inline-grid;place-items:center;border:1px solid #ffffff86;background
 #rightPad [data-do="hold"]{bottom:0;right:18%;width:calc(var(--pad)*1.48);height:calc(var(--pad)*1.48);border:2px solid #ff9e64;background:#ae481fbe;font-size:14px}
 #rightPad [data-do="power"]{bottom:13%;left:0;color:#a6ede4}
 #rightPad [data-do="jump"]{right:-3%;top:9%}
+#rightPad button.tired{border-color:#ffba79;color:#ffcf9a;background:#46271cec}
 #rightPad button:nth-child(2){left:22%;top:0}
 #rightPad button.near{color:#ffc680;border-color:#ffc680;background:#572304d9}
 .touch #status{bottom:auto;top:calc(var(--top) + 89px);left:var(--safe);width:165px;padding:7px 9px;gap:5px}
@@ -858,7 +859,7 @@ h2,h3,h4,p{margin:0}h2{font-size:23px;letter-spacing:.11em}h2 small{font:600 13p
     <nav id="nav"></nav>
   </div>
   <div class="broadcast"><div class="wave"></div><b>FM 106.7</b><i></i><span>「金記冰室，聽到嗎？」</span></div>
-  <small class="version">V 4.14</small>
+  <small class="version">V 4.15</small>
 </section>
 <div id="loader" hidden><span class="location"><i></i>九龍封鎖區</span><b>正在進入街區</b><div></div></div>
 <div id="overlay" hidden><section id="panel" role="dialog" aria-modal="true" aria-labelledby="dialogTitle"></section></div>
@@ -3050,6 +3051,7 @@ const {broadcast,tools,activeTool,cast,landing,alarmSpot,initialise,newMind,patr
 const {works,loot,districts,radio,shops,spawns,blocked,clear,clamp,paths,waypoint,solids,inside,overlap,home,dist}=mods["city.js"];
 const {upstairs,downstairs,flatPoints,upperSpawns,braced,roofBlocked,roofObstacles,roofClear,skyPath,skyTarget,deckUse,points,upperName,newAir,tickDeck}=mods["heights.js"];
 const {pages}=mods["signals.js"];
+const jumpCost=13
 const names={cell:'後備電芯',wood:'木板',metal:'廢鐵',cloth:'布料',food:'菠蘿包',water:'清水',med:'急救包',fence:'路障',uv:'紫外燈',vest:'防護衣',can:'空罐',alarm:'鬧鐘',lamp:'遮光罩',step:'輕便靴'};
 const recipes=[
  ['fence',{wood:3,metal:1},'擋住感染者，可在門口架設。'],
@@ -3377,7 +3379,14 @@ class Game{
    broadcast(this,o,1,12,'bellbox')
    this.toast('門鈴已啟動 · 1 秒後響 12 秒');this.emit('save');return true
  }
- jumpUp(){if(this.jump<=0&&this.s.p.st>=13){this.s.p.sneak=false;this.rummage=null;this.vel=5.65;this.s.p.st-=13;soundAt(this,6,'跳躍');this.emit('jump')}}
+ jumpUp(){
+   // Velocity changes immediately, height only on the next physics step.
+   if(this.jump||this.vel)return
+   const p=this.s.p
+   if(p.st<jumpCost)return this.toast('體力不足，放慢腳步回氣再跳')
+   p.sneak=false;this.rummage=null;this.vel=5.65;p.st-=jumpCost
+   soundAt(this,6,'跳躍');this.emit('jump')
+ }
  scatter(o,y,kind,count){
    let t=this.s.total;
    for(let i=0;i<count;i++){
@@ -3495,7 +3504,7 @@ class Game{
  }
 }
 
-return {dayLen,nightLen,Game,clock,names,recipes,skills};
+return {dayLen,nightLen,Game,clock,names,jumpCost,recipes,skills};
 })();
 mods["geometry.js"]=(()=>{
 // Mesh primitives for the small-scale props, character rig and hand.
@@ -9554,7 +9563,7 @@ const {activeTool,lureForecast,vision,lockAngle,distracted,hot,signals,onFloor,f
 const {roofClear}=mods["heights.js"];
 const {icon}=mods["icons.js"];
 const {clear,dist,location,clamp,blocks,shops,solids,radio,loot,home}=mods["city.js"];
-const {names,clock,dayLen}=mods["game.js"];
+const {names,clock,dayLen,jumpCost}=mods["game.js"];
 const {upstairs,points,roofObstacles,awaiting,canCall,braceTarget,braced}=mods["heights.js"];
 const {pages}=mods["signals.js"];
 const $=s=>document.getElementById(s)
@@ -9672,6 +9681,9 @@ function hud(g,cfg,locked){
    btn[1].dataset.do=build?(build==='fence'?'turn':'cancel'):'use';
    html(btn[1],build=== 'fence'?icon('rotate-ccw',22)+'<span>旋轉</span>':build?icon('x',22)+'<span>取消</span>':icon('hand',22)+'<span>'+(beat?'確認':cover?.open?'借聲':f?.type==='box'?'取件':f?.type==='loot'?'搜查':f?.type==='page'?'拾取':'互動')+'</span>');
 
+   const tired=p.st<jumpCost
+   btn[3].classList.toggle('tired',tired)
+   str(btn[3].querySelector('span'),tired?'回氣':'跳躍')
    html(btn[0],shot);btn[0].classList.toggle('aim',g.aiming)
  }
  let tip='';
@@ -10127,8 +10139,8 @@ function guide(touch){
  <p>空投會引來感染者。你可以在天橋上設防，捱到天光再落樓。入夜有追兵時，面向樓梯按${touch?'「頂門」':'R'}，上落樓梯兼用一塊木板頂門，多 5 秒轉位。木板未爛前唔可以原路折返，趁倒數未完衝過天橋，由另一邊落樓可以甩開梯口追兵。按${touch?'「互動」':'E'}照常通過，唔使用木板。天台中繼站只負責空投，撤離要修復冰室內的求救電台。</p>
  <h3>入夜設防</h3><p>19 時屍潮來襲。面向舖門架設路障，跳過路障進出。紫外燈會自動保護附近範圍。靠近設施可維修及拆卸。七夜主線入夜後，路障耐久跌至 55% 或以下，對準路障${touch?'點「補板」':'按 R'}，即時用一塊木板維修。路障可以掛隔音布或改裝遙控門鈴。裝好門鈴後，打開同一樓層地圖就可以遙控兩次，把追兵引到另一邊。冰室附近安全時，可提早休息至入夜。</p>
  <h3>六號枱 · 街坊留言</h3><p>在六間店舖的收銀枱旁找紫色菱形。收集留言可取得補給，並改變撤離結局。在背包按「六號枱」或按 J 查看進度及追蹤地點。靠近冰室電台可以恢復後備電力。</p>
- <h3>夜間突圍</h3><p>主線入夜後，感染者會擋住去路。趁路障未破，靜步向遠處掟罐。見到「門口有空位」就可以${touch?'點跳躍，再推盡左搖桿':'按空白鍵，再按住 Shift + W'}越過路障，落地即轉彎。提示只反映眼前一刻。破門後退去一邊，等佢哋跟入嚟，再由另一邊衝出去。</p>
- <h3>留意體力</h3><p>每次捱過一晚，可到背包升級技能。衝刺和跳躍都會消耗體力和製造聲響。預留體力越過路障。保持飽足同水分，否則會持續扣血。</p></div>
+ <h3>夜間突圍</h3><p>主線入夜後，感染者會擋住去路。趁路障未破，靜步向遠處掟罐。見到「門口有空位」就可以${touch?'推盡左搖桿，同時用右手按「跳躍」':'按空白鍵，再按住 Shift + W'}越過路障，落地即轉彎。提示只反映眼前一刻。破門後退去一邊，等佢哋跟入嚟，再由另一邊衝出去。</p>
+ <h3>留意體力</h3><p>每次捱過一晚，可到背包升級技能。衝刺和跳躍都會消耗體力和製造聲響。起跳要 13 點體力。${touch?'見到「回氣」就收一收搖桿，等「跳躍」再亮起先撳。':''}保持飽足同水分，否則會持續扣血。</p></div>
  <div><h3>${icon(touch?'hand':'gamepad-2',21)}${touch?'觸控':'鍵盤與滑鼠'}</h3>
  ${(touch?pad:pc).map(p=>line(...p)).join('')}
  ${notice('單人模式會在這個瀏覽器自動存檔。開啟地圖、背包或暫停時，遊戲時間會停止。失守後可由當日清晨再試。')}
@@ -10618,6 +10630,8 @@ function action(a){
 }
 document.addEventListener('click',e=>{
  let btn=e.target.closest('[data-do]');
+ // Pointer jumps fire on contact. Keep keyboard and assistive clicks.
+ if(btn?.dataset.do==='jump'&&(e.detail||e.pointerType))return
  if(btn&&!btn.disabled&&btn.dataset.do!=='hold')action(btn.dataset.do);
  else if(e.target===$('overlay'))back()
 });
@@ -10644,6 +10658,10 @@ document.addEventListener('pointerdown',e=>{
  if(!playing())return;
  let b=e.target.closest('button');
  if(b&&touchLook&&!touchLook.mouse)touchLook.tap=false
+ // A second thumb can steer and vault without generating a click.
+ if(b?.dataset.do==='jump'&&e.button===0&&!b.disabled){
+   e.preventDefault();action('jump');return
+ }
  if(b?.dataset.do==='hold'){
    e.preventDefault();beginAim(e,b);return
  }
