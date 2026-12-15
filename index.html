@@ -855,7 +855,7 @@ h2,h3,h4,p{margin:0}h2{font-size:23px;letter-spacing:.11em}h2 small{font:600 13p
     <nav id="nav"></nav>
   </div>
   <div class="broadcast"><div class="wave"></div><b>FM 106.7</b><i></i><span>「金記冰室，聽到嗎？」</span></div>
-  <small class="version">V 4.18</small>
+  <small class="version">V 4.19</small>
 </section>
 <div id="loader" hidden><span class="location"><i></i>九龍封鎖區</span><b>正在進入街區</b><div></div></div>
 <div id="overlay" hidden><section id="panel" role="dialog" aria-modal="true" aria-labelledby="dialogTitle"></section></div>
@@ -1156,7 +1156,7 @@ return {paths,waypoint,grid:{step,N,walk,X,Z,idx,iz,blocked:solidTest,visible}}
 const groundPath=navigation(blocked,clear,172,182)
 const paths=groundPath.paths,waypoint=groundPath.waypoint;
 
-return {clamp,dist,clear,rect,inside,navigation,districts,radio,blocked,overlap,cars,waypoint,works,loot,home,groundPath,random,shops,spawns,paths,solids,street,outer,crossBlocks,blocks,location};
+return {rect,inside,navigation,districts,radio,dist,blocked,overlap,cars,clear,clamp,waypoint,works,loot,home,groundPath,random,shops,spawns,paths,solids,street,outer,crossBlocks,blocks,location};
 })();
 mods["tracks.js"]=(()=>{
 // Dimensions, collision, exits and patrol routes are shared with the renderer and both maps.
@@ -1613,10 +1613,12 @@ function alarmSpot(s){
  }
  return best
 }
+const levelRange=11,rangeScale=15,minRange=2
+const shortPitch=Math.asin((minRange-levelRange)/rangeScale)
 function landing(g){
  let s=g.s,p=s.p,k=activeTool(s)
  if(k.id==='call')return {...at(p),distance:0}
- let free=adapt(s),far=clamp(11+Math.sin(p.pitch)*15,2,17),dx=Math.sin(p.yaw),dz=-Math.cos(p.yaw)
+ let free=adapt(s),far=clamp(levelRange+Math.sin(p.pitch)*rangeScale,minRange,17),dx=Math.sin(p.yaw),dz=-Math.cos(p.yaw)
  let q={...at(p),distance:0}
  for(let n=.16;n<=far;n+=.16){
   let x=p.x+dx*n,z=p.z+dz*n
@@ -1860,7 +1862,7 @@ function steer(g,e,d,dt){
  }
 }
 
-return {onFloor,soundAt,broadcast,hot,lockAngle,vision,crosses,distracted,alertWave,tools,activeTool,cast,landing,alarmSpot,initialise,newMind,patrols,steer,tickSounds,handPoint,flightPoint,lureIssue,lureForecast,signals};
+return {shortPitch,onFloor,soundAt,broadcast,hot,lockAngle,vision,crosses,distracted,alertWave,tools,activeTool,cast,landing,alarmSpot,initialise,newMind,patrols,steer,tickSounds,handPoint,flightPoint,lureIssue,lureForecast,signals};
 })();
 mods["survival.js"]=(()=>{
 const {works,loot,blocked,dist,inside,clear,home,radio,clamp}=mods["city.js"];
@@ -2159,6 +2161,7 @@ function bindUsePress(button,read,activate){
 return {maskedTarget,bindUsePress,hudDue};
 })();
 mods["lookInput.js"]=(()=>{
+const {shortPitch}=mods["stealth.js"];
 const {clamp}=mods["city.js"];
 const {maskedTarget}=mods["searchInput.js"];
 
@@ -2170,6 +2173,22 @@ function extraYaw(t,x){
  if(!t.span)return 0
  const u=clamp((Math.abs(x-t.start)*t.sensitivity/t.span-.2)/.8,0,1)
  return Math.sign(x-t.start)*t.bonus*u*u*(3-2*u)
+}
+function startAim(g,e,cfg,width,height){
+ const scale=cfg.sensitivity*.01*touchScale(width)
+ const t={x:e.clientX,y:e.clientY,d:0,scale}
+ if(e.pointerType!=='touch'||g.lure.id==='call')return t
+ // Leave a margin for the system gesture area. Preserve fine aim over
+ // the first part of the drag and only add the missing downward angle.
+ const room=height-t.y,travel=Math.max(12,room-Math.min(10,room*.2))
+ const extra=g.s.p.pitch-shortPitch-travel*scale*.85
+ if(extra>0)t.pull={start:t.y+travel*.28,span:travel*.72,extra}
+ return t
+}
+function extraPitch(t,y){
+ if(!t.pull)return 0
+ const u=clamp((y-t.pull.start)/t.pull.span,0,1)
+ return t.pull.extra*u*u*(3-2*u)
 }
 function target(g){
  const f=g.focus()
@@ -2191,7 +2210,7 @@ function moveLook(g,t,e){
  if(!dx&&!dy)return
  const p=g.s.p,scale=t.scale
  p.yaw+=dx*scale+extraYaw(t,e.clientX)-extraYaw(t,t.x)
- p.pitch=clamp(p.pitch-dy*scale*.85,-1.18,1.18)
+ p.pitch=clamp(p.pitch-dy*scale*.85-extraPitch(t,e.clientY)+extraPitch(t,t.y),-1.18,1.18)
  t.d+=Math.abs(dx)+Math.abs(dy)
  t.x=e.clientX;t.y=e.clientY
 }
@@ -2206,7 +2225,7 @@ function finishLook(g,t,e){
  if(t.focus&&target(g)===t.focus&&(!t.masked||maskedTarget(g)))return 'use'
 }
 
-return {touchScale,startLook,moveLook,finishLook};
+return {startAim,startLook,moveLook,finishLook};
 })();
 mods["dispatch.js"]=(()=>{
 // The dispatch board uses its own deterministic schedule, independent of loot RNG and AI ticks.
@@ -10156,7 +10175,7 @@ ${recipes.slice(3,6).map(craft).join('')}<h3>聲音誘餌</h3>${recipes.slice(6)
 }
 function guide(touch){
  let pc=[['移動、衝刺','W A S D　/　Shift'],['轉向','拖曳、方向鍵或 L 鎖定'],['靜步、電筒','C　/　Q'],['更換誘餌','G'],['瞄準、投出','按住 F 瞄準，放開投出'],['快速投出、取消','左鍵　/　右鍵'],['搜查、互動、確認','E'],['跳過路障','空白鍵'],['急救、進食、飲水','1　/　2　/　3'],['架設路障、紫外燈','B　/　V'],['旋轉、取消架設','R　/　右鍵'],['背包、地圖','I　/　M'],['冰室休息、暫停','T　/　Esc 或 P']];
- let pad=[['移動、衝刺','左搖桿推盡衝刺'],['環顧四周','右邊空白處拖動'],['衝刺急轉','推盡左搖桿，再在右邊長距離橫掃'],['靜步、電筒','右下角「靜步」、下方燈掣'],['更換誘餌','右下「換…」顯示下一款'],['瞄準、投出','撳實投擲鍵，上滑掟遠，下滑掟近，放手投出'],['翻越路障','點跳躍'],['搜查、修理、架設','移動時用畫面按鈕，停低可輕點空白處'],['食用及架設','下方快捷列'],['背包、地圖、暫停','右上方按鈕'],['休息至入夜','在冰室按休息']];
+ let pad=[['移動、衝刺','左搖桿推盡衝刺'],['環顧四周','右邊空白處拖動'],['衝刺急轉','推盡左搖桿，再在右邊長距離橫掃'],['靜步、電筒','右下角「靜步」、下方燈掣'],['更換誘餌','右下「換…」顯示下一款'],['瞄準、投出','撳實投擲鍵，上滑掟遠，拉近底邊掟近，放手投出'],['翻越路障','點跳躍'],['搜查、修理、架設','移動時用畫面按鈕，停低可輕點空白處'],['食用及架設','下方快捷列'],['背包、地圖、暫停','右上方按鈕'],['休息至入夜','在冰室按休息']];
  return `<div class="columns guide"><div>
  <h3>${icon('radio',20)}最後一班救援車</h3>
  <p>旺角封鎖後，金記冰室只收到一段斷續廣播。你要修復櫃枱上的電台，捱過七晚，在第八日清晨聯絡救援隊。</p>
@@ -10336,7 +10355,7 @@ function dialRead(g){
 return {titleMenu,showPanel,dialRead};
 })();
 mods["main.js"]=(()=>{
-const {touchScale,startLook,moveLook,finishLook}=mods["lookInput.js"];
+const {startAim,startLook,moveLook,finishLook}=mods["lookInput.js"];
 const {bindUsePress,hudDue}=mods["searchInput.js"];
 const {refreshTrail}=mods["trail.js"];
 const {campaign,patchFence}=mods["survival.js"];
@@ -10703,7 +10722,7 @@ function beginAim(e,node){
  holdId=e.pointerId;g.aiming=true
  // Lock the drag scale for this throw. No sprint turn boost or absolute
  // pointer coordinates while the mouse is locked.
- holdAim=captured?null:{x:e.clientX,y:e.clientY,d:0,span:0,scale:cfg.sensitivity*.01*touchScale(innerWidth)}
+ holdAim=captured?null:startAim(g,e,cfg,innerWidth,innerHeight)
  node?.setPointerCapture(e.pointerId);lastHud=0
 }
 document.addEventListener('pointerdown',e=>{
