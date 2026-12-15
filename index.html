@@ -855,7 +855,7 @@ h2,h3,h4,p{margin:0}h2{font-size:23px;letter-spacing:.11em}h2 small{font:600 13p
     <nav id="nav"></nav>
   </div>
   <div class="broadcast"><div class="wave"></div><b>FM 106.7</b><i></i><span>「金記冰室，聽到嗎？」</span></div>
-  <small class="version">V 4.17</small>
+  <small class="version">V 4.18</small>
 </section>
 <div id="loader" hidden><span class="location"><i></i>九龍封鎖區</span><b>正在進入街區</b><div></div></div>
 <div id="overlay" hidden><section id="panel" role="dialog" aria-modal="true" aria-labelledby="dialogTitle"></section></div>
@@ -1632,13 +1632,23 @@ function flightPoint(l,t){
  const u=clamp((t-l.start)/l.fly,0,1)
  return {x:l.from.x+(l.x-l.from.x)*u,z:l.from.z+(l.z-l.from.z)*u,y:.13+l.height*(1-u)+u*(1-u)*l.fly*l.fly*9.6}
 }
+// Use the same landing rules for the reticle, hearing preview and release.
+function lureIssue(s,k,aim){
+ if(k.id!=='call'&&s.bag[k.id]<1)return 'empty'
+ if(s.total<s.toolReady)return 'cooldown'
+ if(k.id!=='call'&&aim.distance<1)return 'blocked'
+ return null
+}
 function cast(g,car=null){
  const s=g.s,p=s.p,k=car?signals[3]:activeTool(s),aim=car||landing(g)
  if(g.build||s.end)return false
  if(!car){
-   if(s.total<s.toolReady)return false
-   if(k.id!=='call'&&s.bag[k.id]<1){g.toast(k.name+'已用完，換誘餌或去背包製作');return false}
-   if(aim.distance<1&&k.id!=='call'){g.toast('前面有阻擋，轉向空地再投');return false}
+   const issue=lureIssue(s,k,aim)
+   if(issue){
+     if(issue==='empty')g.toast(k.name+'已用完，換誘餌或去背包製作')
+     if(issue==='blocked')g.toast('前面有阻擋，轉向空地再投')
+     return false
+   }
    if(k.id!=='call')s.bag[k.id]--
    s.toolReady=s.total+(k.id==='call'?6:1.35)
  }else{
@@ -1678,7 +1688,7 @@ function responds(s,e,l,loud,visible){
 // A snapshot of nearby listeners. Throw time, delayed ringing and movement can change the result.
 function lureForecast(g,aim=g.aim){
  const s=g.s,k=activeTool(s)
- if(s.total<s.toolReady||k.id!=='call'&&(aim.distance<1||s.bag[k.id]<1))return null
+ if(lureIssue(s,k,aim))return null
  const l={x:aim.x,z:aim.z,radius:k.radius,id:s.eventNo+1},loud=strongSound(k.id),visible=see(s)
  return s.enemies.filter(e=>dist(s.p,e)<=23&&responds(s,e,l,loud,visible))
 }
@@ -1850,7 +1860,7 @@ function steer(g,e,d,dt){
  }
 }
 
-return {onFloor,soundAt,broadcast,hot,lockAngle,vision,crosses,distracted,alertWave,tools,activeTool,cast,landing,alarmSpot,initialise,newMind,patrols,steer,tickSounds,handPoint,flightPoint,lureForecast,signals};
+return {onFloor,soundAt,broadcast,hot,lockAngle,vision,crosses,distracted,alertWave,tools,activeTool,cast,landing,alarmSpot,initialise,newMind,patrols,steer,tickSounds,handPoint,flightPoint,lureIssue,lureForecast,signals};
 })();
 mods["survival.js"]=(()=>{
 const {works,loot,blocked,dist,inside,clear,home,radio,clamp}=mods["city.js"];
@@ -6085,7 +6095,7 @@ return {dispatchCues,dispatchArt,fixturesAtStreet,dispatchMotion};
 mods["cues.js"]=(()=>{
 const {waiting,neighbours}=mods["rescue.js"];
 const {dispatchCues}=mods["dispatchArt.js"];
-const {onFloor,hot,distracted,handPoint,flightPoint}=mods["stealth.js"];
+const {onFloor,hot,distracted,handPoint,flightPoint,lureIssue}=mods["stealth.js"];
 const {dist,clamp}=mods["city.js"];
 const full=Math.PI*2,face='"Noto Sans CJK HK","Microsoft JhengHei",sans-serif'
 function badge(c,x,y,scale,tone,state,fraction){
@@ -6177,7 +6187,8 @@ function cues(c,E,g,W,H,unit,visible){
    mark(l,a<0?'#ffbd60':'#6be9ff',a<0?null:a%1,.46,a<0?name+' · '+Math.ceil(-a):l.life>10?name+' '+Math.ceil(l.life-a)+'s':'')
  }
  if(g.aiming&&g.lure.id!=='call'){
-   let pos=g.aim,ok=pos.distance>=1&&s.bag[g.lure.id]>0,clr=ok?'#ffedaa':'#ff6f54'
+   const pos=g.aim,issue=lureIssue(s,g.lure,pos)
+   const clr=issue==='cooldown'?'#acbfce':issue?'#ff8068':'#ffedaa'
    const fly=.22+pos.distance*.047,l={...pos,from:handPoint(p),start:0,fly,height:p.sneak?.86:1.27}
    c.save();c.fillStyle=clr;c.shadowColor='#141005';c.shadowBlur=3
    for(let j=3;j<=27;j++){
@@ -6185,7 +6196,15 @@ function cues(c,E,g,W,H,unit,visible){
      if(q.z<.19)continue
      c.globalAlpha=.45+.54*u;c.beginPath();c.arc(q.x*W,q.y*H,unit*(3.2-1.8*u),0,full);c.fill()
    }
-   c.restore();mark(pos,clr,(t*1.25)%1,.62,'')
+   c.restore();mark(pos,clr,issue?null:(t*1.25)%1,.62,'')
+   // Draw with the arc each frame, even when the ground marker is off screen.
+   const label=issue==='empty'?'用完':issue==='blocked'?'受阻':
+     issue==='cooldown'?'等 '+(Math.ceil((s.toolReady-t)*10)/10).toFixed(1)+'s':pos.distance.toFixed(1)+' m'
+   c.save();c.translate(W/2+20*unit,H/2);c.scale(unit,unit)
+   c.fillStyle='#061319ed';c.fillRect(0,-12,66,24)
+   c.fillStyle=clr;c.fillRect(0,-12,3,24)
+   c.font='bold 15px '+face;c.textAlign='center';c.textBaseline='middle'
+   c.fillText(label,34,0);c.restore()
  }
  dispatchCues(c,E,g,W,H,unit,visible);
  if(!p.roof&&!p.metro&&!s.beacon)for(const o of s.crew.ally?[s.crew.ally]:waiting(s)){
@@ -9102,7 +9121,7 @@ function diversion(s,touch){
  if(sound&&!sound.answered&&s.total-sound.at<3)return '未有回應，向街口瞄準，見到金圈先放手'
  if(s.tool==='call')return '口哨喺腳下響，吹完即刻轉位'
  if(!s.bag[s.tool])return touch?'撳投擲鍵旁邊嘅換餌掣':'按 G 換另一款誘餌'
- return touch?'向街口按住投擲鍵，見到金圈先放手':'向街口按住 F，見到金圈先放手'
+ return touch?'對住街口撳實投擲鍵，上滑掟遠，下滑掟近':'向街口按住 F，見到金圈先放手'
 }
 const subtitles=(touch,p,s)=>[
  touch?'左搖桿行路，右邊拖動轉向。對準橙箱按「互動」':'WASD 移動，拖曳轉向，對準橙箱按 E',
@@ -9715,8 +9734,8 @@ function hud(g,cfg,locked){
  else if(g.aiming){
    const pos=g.aim,targets=lureForecast(g,pos)
    const forecast=targets?.length?'附近約 '+targets.length+' 隻會聽到':'附近未見會回應的巡邏'
-   tip=!targets?(cool>0?'稍等再投擲':count===0?'已用完，切換誘餌':'前面有阻擋，轉向空地'):
-     lure.id==='call'?'吹完即走 · '+forecast:(touch?'放手投出':'放開投出')+' '+Math.round(pos.distance)+' m · '+forecast
+   tip=!targets?(count===0?'已用完，切換誘餌':cool>0?'稍等再投擲':'前面有阻擋，轉向空地'):
+     lure.id==='call'?'吹完即走 · '+forecast:(touch?'放手投出':'放開投出')+' · '+forecast
  }
  else if(g.rummage)tip=beat&&g.popEnd>s.total&&g.pop?.startsWith('撞到')?g.pop:'';
  else if(cover&&!danger&&!v&&!s.field.search&&!s.field.reboot&&!night)tip=cover.open?'趁藍條未退，快搜會細聲啲':'等藍條亮起再快搜，或者靜步輕搜'
@@ -9944,11 +9963,12 @@ function drawTactics(c,g,big){
    c.beginPath();c.arc(pt.x,pt.z,time<0?1.23:1.2+(time%1.6)*3.2,0,Math.PI*2);c.stroke()
  }
  if(g.aiming){
-   const at=g.aim;
+   const at=g.aim,targets=lureForecast(g,at)
+   if(!targets)return
    c.strokeStyle='#fff0a3';c.lineWidth=.19;c.beginPath();c.moveTo(p.x,p.z);c.lineTo(at.x,at.z);c.stroke()
    c.beginPath();c.arc(at.x,at.z,g.lure.radius,0,Math.PI*2);c.stroke()
    c.strokeStyle='#ffe385';c.lineWidth=.31*scale
-   for(const e of lureForecast(g,at)||[]){c.beginPath();c.arc(e.x,e.z,1.24*scale,0,Math.PI*2);c.stroke()}
+   for(const e of targets){c.beginPath();c.arc(e.x,e.z,1.24*scale,0,Math.PI*2);c.stroke()}
  }
 }
 
@@ -10136,7 +10156,7 @@ ${recipes.slice(3,6).map(craft).join('')}<h3>聲音誘餌</h3>${recipes.slice(6)
 }
 function guide(touch){
  let pc=[['移動、衝刺','W A S D　/　Shift'],['轉向','拖曳、方向鍵或 L 鎖定'],['靜步、電筒','C　/　Q'],['更換誘餌','G'],['瞄準、投出','按住 F 瞄準，放開投出'],['快速投出、取消','左鍵　/　右鍵'],['搜查、互動、確認','E'],['跳過路障','空白鍵'],['急救、進食、飲水','1　/　2　/　3'],['架設路障、紫外燈','B　/　V'],['旋轉、取消架設','R　/　右鍵'],['背包、地圖','I　/　M'],['冰室休息、暫停','T　/　Esc 或 P']];
- let pad=[['移動、衝刺','左搖桿推盡衝刺'],['環顧四周','右邊空白處拖動'],['衝刺急轉','推盡左搖桿，再在右邊長距離橫掃'],['靜步、電筒','右下角「靜步」、下方燈掣'],['更換誘餌','右下「換…」顯示下一款'],['瞄準、投出','按住投擲鍵拖動，放開投出'],['翻越路障','點跳躍'],['搜查、修理、架設','移動時用畫面按鈕，停低可輕點空白處'],['食用及架設','下方快捷列'],['背包、地圖、暫停','右上方按鈕'],['休息至入夜','在冰室按休息']];
+ let pad=[['移動、衝刺','左搖桿推盡衝刺'],['環顧四周','右邊空白處拖動'],['衝刺急轉','推盡左搖桿，再在右邊長距離橫掃'],['靜步、電筒','右下角「靜步」、下方燈掣'],['更換誘餌','右下「換…」顯示下一款'],['瞄準、投出','撳實投擲鍵，上滑掟遠，下滑掟近，放手投出'],['翻越路障','點跳躍'],['搜查、修理、架設','移動時用畫面按鈕，停低可輕點空白處'],['食用及架設','下方快捷列'],['背包、地圖、暫停','右上方按鈕'],['休息至入夜','在冰室按休息']];
  return `<div class="columns guide"><div>
  <h3>${icon('radio',20)}最後一班救援車</h3>
  <p>旺角封鎖後，金記冰室只收到一段斷續廣播。你要修復櫃枱上的電台，捱過七晚，在第八日清晨聯絡救援隊。</p>
@@ -10670,10 +10690,6 @@ document.addEventListener('click',e=>{
 });
 document.addEventListener('input',e=>{if(e.target.id==='frequency')setDial(+e.target.value);if(e.target.id==='sensitivity'){cfg.sensitivity=+e.target.value;record('settings',cfg)}});
 document.addEventListener('contextmenu',e=>{if(mode==='play')e.preventDefault()});
-function look(dx,dy,touch=false){
- let s=cfg.sensitivity*.01*(touch?touchScale(innerWidth):captured?.00255:.005);
- let p=g.s.p;p.yaw+=dx*s;p.pitch=clamp(p.pitch-dy*s*.85,-1.18,1.18)
-}
 const playing=()=>mode==='play'&&!opened&&g&&!g.s.end;
 function joystick(e){
  let r=$('stick').getBoundingClientRect(),x=(e.clientX-r.left-r.width/2)/(.4*r.width),y=(e.clientY-r.top-r.height/2)/(.4*r.height);
@@ -10684,7 +10700,10 @@ function joystick(e){
 function beginAim(e,node){
  if(g.build){action('hold');return}
  if(holdId!==null||g.rummage)return;
- holdId=e.pointerId;g.aiming=true;holdAim={x:e.clientX,y:e.clientY}
+ holdId=e.pointerId;g.aiming=true
+ // Lock the drag scale for this throw. No sprint turn boost or absolute
+ // pointer coordinates while the mouse is locked.
+ holdAim=captured?null:{x:e.clientX,y:e.clientY,d:0,span:0,scale:cfg.sensitivity*.01*touchScale(innerWidth)}
  node?.setPointerCapture(e.pointerId);lastHud=0
 }
 document.addEventListener('pointerdown',e=>{
@@ -10723,9 +10742,7 @@ document.addEventListener('pointerdown',e=>{
 document.addEventListener('pointermove',e=>{
  if(!playing())return;
  if(e.pointerId===touchMove){joystick(e);return}
- if(e.pointerId===holdId&&holdAim&&!captured){
-   look(e.clientX-holdAim.x,e.clientY-holdAim.y,true);holdAim={x:e.clientX,y:e.clientY};return
- }
+ if(e.pointerId===holdId&&holdAim&&g.aiming){moveLook(g,holdAim,e);return}
  if(touchLook?.id===e.pointerId){
    // An out-and-back swipe can arrive as one event on a slow frame.
    if(touchLook.tap&&touchLook.d<9){
@@ -10734,11 +10751,19 @@ document.addEventListener('pointermove',e=>{
    moveLook(g,touchLook,e)
  }
 });
-document.addEventListener('mousemove',e=>{if(playing()&&captured)look(e.movementX,e.movementY)});
+document.addEventListener('mousemove',e=>{
+ if(!playing()||!captured)return
+ const p=g.s.p,scale=cfg.sensitivity*.01*.00255
+ p.yaw+=e.movementX*scale
+ p.pitch=clamp(p.pitch-e.movementY*scale*.85,-1.18,1.18)
+});
 function release(e){
  if(e.pointerId===touchMove){touchMove=null;stickF=stickR=0;sprint=false;$('thumb').style.transform=''}
  if(e.pointerId===holdId){
-   let go=playing()&&g.aiming&&e.type==='pointerup'
+   const go=playing()&&g.aiming&&e.type==='pointerup'
+   // A short flick may deliver no pointermove. Consume only the remaining
+   // delta, before cast checks the landing point and deducts the lure.
+   if(go&&holdAim)moveLook(g,holdAim,e)
    holdId=holdAim=null;if(g)g.aiming=false;
    if(go)action('hold')
  }
