@@ -855,7 +855,7 @@ h2,h3,h4,p{margin:0}h2{font-size:23px;letter-spacing:.11em}h2 small{font:600 13p
     <nav id="nav"></nav>
   </div>
   <div class="broadcast"><div class="wave"></div><b>FM 106.7</b><i></i><span>「金記冰室，聽到嗎？」</span></div>
-  <small class="version">V 4.19</small>
+  <small class="version">V 4.20</small>
 </section>
 <div id="loader" hidden><span class="location"><i></i>九龍封鎖區</span><b>正在進入街區</b><div></div></div>
 <div id="overlay" hidden><section id="panel" role="dialog" aria-modal="true" aria-labelledby="dialogTitle"></section></div>
@@ -2128,6 +2128,19 @@ function hudDue(g,t,last,shown){
  return !last||t-last>91||maskedTarget(g)!==shown
 }
 
+// Snapshot the action actually shown on both interaction buttons. A late
+// press on a quiet prompt must never start a noisy search or open a shutter.
+function touchPrompt(g,f){
+ if(g.build)return null
+ const w=g.rummage
+ if(w?.parcel&&w.quiet)return {dial:w,hits:w.hits}
+ if(w||g.aiming)return {busy:true}
+ if(!f)return null
+ if(f.type==='box'||searchable(f))return {target:f.o,quiet:g.s.p.sneak}
+ if(['stairs','gate','exit','start'].includes(f.o.type))return {target:f.o}
+ return null
+}
+
 // A second finger on the pad need not produce a click. Act on contact, and
 // consume only the resulting pointer click, even if the search has finished.
 function bindUsePress(button,read,activate){
@@ -2137,18 +2150,22 @@ function bindUsePress(button,read,activate){
    handled=false
    if(button.disabled||button.dataset.do!=='use')return
    const {game,shown}=read()
-   const touch=e.pointerType==='touch'
-   const passage=touch&&button.passage,quiet=touch&&button.quietTarget
-   if(!game||(!shown&&!passage&&!quiet))return
+   const prompt=e.pointerType==='touch'&&button.touchPrompt
+   if(!game||(!shown&&!prompt))return
    handled=true
    e.preventDefault()
    // Never redirect a stale prompt to another door or box after a turn.
    if(shown){
      if(maskedTarget(game)===shown)activate()
-   }else if(!game.aiming&&!game.rummage&&!game.build){
-     if(quiet&&!game.s.p.sneak)return
-     if(game.focus()?.o===(quiet||passage))activate()
+     return
    }
+   if(prompt.busy||game.aiming||game.build)return
+   if(prompt.dial){
+     if(game.rummage===prompt.dial&&prompt.hits===game.rummage.hits)activate()
+     return
+   }
+   if(game.rummage||prompt.quiet!==undefined&&prompt.quiet!==game.s.p.sneak)return
+   if(game.focus()?.o===prompt.target)activate()
  })
  button.addEventListener('click',e=>{
    if(!handled||(!e.detail&&!e.pointerType))return
@@ -2158,7 +2175,7 @@ function bindUsePress(button,read,activate){
  })
 }
 
-return {maskedTarget,bindUsePress,hudDue};
+return {maskedTarget,bindUsePress,hudDue,touchPrompt};
 })();
 mods["lookInput.js"]=(()=>{
 const {shortPitch}=mods["stealth.js"];
@@ -6101,7 +6118,7 @@ function dispatchCues(c,E,g,W,H,unit,visible){
  const d=dial(g),wide=Math.min(308,W*.61),x=W*.5,y=H*.431
  c.save();c.translate(x,y);c.fillStyle='#040e16ea';c.fillRect(-wide/2-9,-34,wide+18,57)
  c.textAlign='center';c.fillStyle='#fbe4bd';c.font='700 14px "Noto Sans CJK HK","Microsoft JhengHei",sans-serif'
- c.fillText('指針到綠格時按互動　'+(g.rummage.hits+1)+' / 2',0,-14,wide)
+ c.fillText('指針到綠格時按確認　'+(g.rummage.hits+1)+' / 2',0,-14,wide)
  c.translate(-wide*.5,0);c.fillStyle='#3b4d53';c.fillRect(0,-3,wide,15)
  c.fillStyle='#159573';c.fillRect((d.target-d.half)*wide,-3,d.half*wide*2,15)
  for(let i=0;i<29;i++){c.fillStyle='#f7f4cc76';c.fillRect(i*wide/28,6,1,6)}
@@ -9143,7 +9160,7 @@ function diversion(s,touch){
  return touch?'對住街口撳實投擲鍵，上滑掟遠，下滑掟近':'向街口按住 F，見到金圈先放手'
 }
 const subtitles=(touch,p,s)=>[
- touch?'左搖桿行路，右邊拖動轉向。對準橙箱按「互動」':'WASD 移動，拖曳轉向，對準橙箱按 E',
+ touch?'左搖桿行路，右邊拖動轉向。對準橙箱撳「搜查」':'WASD 移動，拖曳轉向，對準橙箱按 E',
  diversion(s,touch),
  home(p)?(touch?'對準櫃枱的電台，按「互動」':'對準櫃枱的電台，按 E'):
    p.sneak?'保持靜步過馬路，入金記冰室':touch?'右手按「靜步」過馬路，入金記冰室':'按 C 靜步過馬路，入金記冰室',
@@ -9596,6 +9613,7 @@ function rescuePage(id,g,n,dialog,btn){
 return {crewDock,crewLink,rescuePage,crewSummary};
 })();
 mods["hud.js"]=(()=>{
+const {touchPrompt}=mods["searchInput.js"];
 const {searchPrompt,searchable}=mods["search.js"];
 const {trail}=mods["trail.js"];
 const {paintTrail,roadCue}=mods["trailUI.js"];
@@ -9710,12 +9728,8 @@ function hud(g,cfg,locked){
    const label=!s.bag.wood?'冇木板':patch.disabled?'55% 可補板':'補板 · 餘 '+s.bag.wood
    html(patch,(touch?'':'<kbd>R</kbd>')+label)
  }
- // Bind both touch buttons to the displayed target, including the stance
- // used to offer a quiet search. Never fall through to a loud search.
- const quietTarget=!g.aiming&&!g.rummage&&!build&&p.sneak&&searchable(f)?f.o:null
- $('interact').quietTarget=quietTarget
- const passage=!g.aiming&&!g.rummage&&['stairs','gate','exit'].includes(f?.o?.type)?f.o:null
- $('interact').passage=passage
+ const prompt=touchPrompt(g,f)
+ $('interact').touchPrompt=prompt
  $('interact').hidden=(!f&&!build)||g.aiming||!!g.rummage&&!beat;
  let action=beat?'確認綠格':build?(ok?'架設'+names[build]:'位置受阻'):(f?.type==='loot'&&f.o.type!=='start'?(p.sneak?'輕搜':'快搜')+f.name.slice(2):f?.name||'');
  if(f?.o?.type==='stairs'&&f.o.i===s.air.gate&&braced(s)&&!build)action='木板頂住 · '+Math.ceil(s.air.bracedUntil-s.total)+' 秒'
@@ -9734,12 +9748,12 @@ function hud(g,cfg,locked){
    let btn=$('rightPad').children;
    html(btn[2],icon('rotate-ccw',22)+'<span>'+swap+'</span>')
    if(btn[2].dataset.next!==(next?.id||''))btn[2].dataset.next=next?.id||''
-   btn[1].passage=passage
-   btn[1].quietTarget=quietTarget
+   btn[1].touchPrompt=prompt
    btn[1].classList.toggle('near',!!f||!!ok);
    btn[1].classList.toggle('masked',!!cover?.open)
    btn[1].dataset.do=build?(build==='fence'?'turn':'cancel'):'use';
-   const useLabel=beat?'確認':cover?.open?'借聲':searchable(f)?(p.sneak?'輕搜':'快搜'):
+   const useLabel=beat?'確認':g.rummage?(parcel?'取件中':'搜查中'):g.aiming?'瞄準中':
+     cover?.open?'借聲':searchable(f)?(p.sneak?'輕搜':'快搜'):
      f?.type==='box'?'取件':f?.type==='loot'?'搜查':f?.type==='page'?'拾取':'互動'
    html(btn[1],build=== 'fence'?icon('rotate-ccw',22)+'<span>旋轉</span>':build?icon('x',22)+'<span>取消</span>':icon('hand',22)+'<span>'+useLabel+'</span>');
 
@@ -9775,7 +9789,7 @@ function hud(g,cfg,locked){
  else if(!p.roof&&ally?.stay)tip=(touch?'撳「跟我」':'按 X')+'召回'+ally.name+'，等佢行入冰室'
  else if(!p.roof&&ally&&needHelp(s))tip=ally.name+'落後咗，等一等佢'
  else if(!p.roof&&ally&&home(p))tip='行入冰室，等埋'+ally.name
- else if(f?.type==='box')tip=p.sneak?'兩次綠格各按一下互動，移開就會取消':(touch?'按靜步':'C 靜步')+'可靜音取件，企起身會嘈醒附近巡邏';
+ else if(f?.type==='box')tip=p.sneak?'指針入綠格就按確認，成功兩次先攞到件':(touch?'按靜步':'C 靜步')+'可靜音取件，企起身會嘈醒附近巡邏';
  else if(f?.type==='bus')tip='交件即結算，亦可以睇地圖再揀貨';
  else if(f?.type==='grid')tip='廣播引走對面巡邏，或停電 30 秒';
  else if(shade)tip='停電餘 '+Math.ceil(shade.end-s.total)+' 秒 · '+(p.lit||g.running?'熄燈慢行先可以隱藏':'你喺暗處，視距縮短');
@@ -10184,7 +10198,7 @@ function guide(touch){
  <h3>同一目的地，兩條路</h3><p>主線開地圖，選「避開巡邏」或「較短路線」。青線沿可行的街道，羅盤菱形指向下一個轉角。琥珀段靠近巡邏，紅段有被發現的風險。地圖只估算附近的威脅，遠處仍有盲點。被追近時，羅盤會先帶你行短路，甩開追兵再繞。</p><p>按住投擲，地圖上有金圈的感染者可能會聽到。空罐落地就響，鬧鐘延遲四秒。掟到對街再靜步走，聽到聲的感染者轉向後，留意青線有冇改變。</p>
  <h3>先睇，再行</h3><p>小地圖的扇形是感染者的視野。見到琥珀色眼睛，外圈愈滿代表愈接近被發現。紅色三角代表正在追你，藍色聲波代表已被引開。留意左邊的聲量和警戒條。關掉電筒、靜步繞到背後，利用車身、牆角或結實的路障遮擋視線。電筒只能照明，開著會更容易被發現。</p>
  <h3>留條後路</h3><p>先將空罐掟去街對面，等巡邏轉身再入舖。想預留時間走位，左手推住搖桿，右手撳「換鬧鐘」，再按住投擲鍵瞄準。放手掟出，落地 4 秒後響足 13 秒。換餌會取消瞄準，跳過用完嘅誘餌。靠近車身按互動，車響延遲 3 秒，持續 15 秒，每架車每日一次。口哨不耗物資，但會暴露你當時的位置。</p>
- <p>畀佢見到就先繞過轉角，等佢失去視線。貼身追你時，佢未必理會誘餌。站著快搜會發出聲響，靜步輕搜需時較長。${touch?'左手推住搖桿，右手撳「靜步」。到箱前將搖桿推返中間停低，見到「輕搜」先撳。撳「起身」就可以再跑。':''}移開或受傷會中斷搜查。</p>
+ <p>畀佢見到就先繞過轉角，等佢失去視線。貼身追你時，佢未必理會誘餌。站著快搜會發出聲響，靜步輕搜需時較長。${touch?'到箱前將左搖桿推返中間，唔使鬆手。右手撳「快搜」，或者撳「靜步」，等掣面轉成「輕搜」再撳。':''}移開或受傷會中斷搜查。</p>
  <h3>借聲快搜</h3><p>向對街掟鬧鐘，行到物資箱前，站著等提示由「再等」轉成藍色「掩聲中」，即按${touch?'「借聲」':' E '}開箱。按下嗰刻就計，唔使等放手。聲音傳播距離會縮短六成。空罐只有落地一下，鬧鐘、車響、門鈴和地鐵廣播有多次機會。隔牆要更近先有效。口哨唔得。怪物仍然睇到你，貼得太近就改用靜步輕搜。</p>
  <h3>日間搜查</h3><p>金色菱形標示補給，青色標示電台和零件。到電器舖、五金行、藥房搜齊三件零件，再回冰室。打開地圖可選目的地。物資箱每隔兩日補貨。</p>
  <h3>大角咀海旁、旺角東車場</h3><p>沿亞皆老街或豉油街向西到貨櫃場，向東到球場。地圖選大角咀或旺角東就能導航。啟動泵房或工場的電掣會響警報，留在 4 米內 8 秒就可即時及每日取得清水或電芯。</p>
@@ -10196,7 +10210,7 @@ function guide(touch){
  <p>用頭像旁嘅按鈕或 X 叫停、召回。等候時佢會蹲低躲藏，上天台時佢會留喺街上。遇到感染者會驚慌，壓力滿就唔敢郁。先引怪，返到佢身邊靜步陪佢冷靜。趕時間可以畀一支水。路障亦可以遮擋威脅。</p>
  <p>救到人之後，入夜前撳頭像揀一人當值。入夜後每晚可以召喚一次支援。第一位日間返到冰室嘅街坊會自動當值，直到你揀第二個人。</p>
  <h3>街坊委託與夜更速遞</h3><p>打開地圖、背包或按 N 查看貨單。每日兩選一，從橙色箱取件後，下次天光前送返金記冰室電台。滿兩件每晚入夜時所有路障自動修補 80 點，四件加送鬧鐘，六件再送紫外燈。</p>
- <p>企起身拉閘約一秒，21 米內嘅感染者可能聽到。靜步時按互動開啟指針，喺綠格再按互動兩次。撳錯會有聲，移開就可取消。帶住玻璃樽時唔好衝刺，重件會拖慢你，急件 35 秒內送達有額外獎勵。</p>
+ <p>企起身拉閘約一秒，21 米內嘅感染者可能聽到。${touch?'靜步撳「取件」，指針入綠格時撳「確認」，連續成功兩次就攞到件。':'靜步按 E 開啟指針，每次入綠格再按 E，連續成功兩次就攞到件。'}撳錯會有聲，移開就可取消。帶住玻璃樽時唔好衝刺，重件會拖慢你，急件 35 秒內送達有額外獎勵。</p>
  <p>豉油街同亞皆老街嘅電箱每日各用一次，揀對街廣播引走巡邏，或熄燈 30 秒。熄電筒慢行先有效。主選單嘅夜更速遞係獨立挑戰，限時內上豉油街口 17M 先有分，唔使返冰室。</p>
  <h3>天台回聲</h3><p>地圖上的藍色箭嘴是天台入口。在金記冰室或永利電器隔籬的藍門按互動，沿天橋過去另一邊。金記天台可以取水、收菜，清晨補充。到永利天台調校電台，訊號滿格就可以呼叫空投。首日試試 FM 106.7，之後每日轉頻。</p>
  <p>空投會引來感染者。你可以在天橋上設防，捱到天光再落樓。入夜有追兵時，面向樓梯按${touch?'「頂門」':'R'}，上落樓梯兼用一塊木板頂門，多 5 秒轉位。木板未爛前唔可以原路折返，趁倒數未完衝過天橋，由另一邊落樓可以甩開梯口追兵。按${touch?'「互動」':'E'}照常通過，唔使用木板。天台中繼站只負責空投，撤離要修復冰室內的求救電台。</p>
