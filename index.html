@@ -393,7 +393,8 @@ h2,h3,h4,p{margin:0}h2{font-size:23px;letter-spacing:.11em}h2 small{font:600 13p
 .touch #quick button[data-do=power]{display:flex}
 .touch #sense{font-size:12px;padding:3px 0}
 .touch .sleep{top:196px}
-#rightPad [data-do=bait]{bottom:13%;left:0;color:#9cebdd}
+#rightPad [data-do=bait]{bottom:13%;left:0;color:#9cebdd;white-space:nowrap}
+#rightPad [data-next="call"]{color:#ffd39e;border-color:#ffba79;background:#492919d9}
 #rightPad [data-do=hold]{font-size:clamp(11px,3vh,14px);white-space:nowrap}
 #rightPad button.aim{background:#195a59e0;color:white}
 @media(max-width:1020px),(max-height:610px){
@@ -854,7 +855,7 @@ h2,h3,h4,p{margin:0}h2{font-size:23px;letter-spacing:.11em}h2 small{font:600 13p
     <nav id="nav"></nav>
   </div>
   <div class="broadcast"><div class="wave"></div><b>FM 106.7</b><i></i><span>「金記冰室，聽到嗎？」</span></div>
-  <small class="version">V 4.16</small>
+  <small class="version">V 4.17</small>
 </section>
 <div id="loader" hidden><span class="location"><i></i>九龍封鎖區</span><b>正在進入街區</b><div></div></div>
 <div id="overlay" hidden><section id="panel" role="dialog" aria-modal="true" aria-labelledby="dialogTitle"></section></div>
@@ -1636,7 +1637,7 @@ function cast(g,car=null){
  if(g.build||s.end)return false
  if(!car){
    if(s.total<s.toolReady)return false
-   if(k.id!=='call'&&s.bag[k.id]<1){g.toast(k.name+'已用完，切換口哨或去背包製作');return false}
+   if(k.id!=='call'&&s.bag[k.id]<1){g.toast(k.name+'已用完，換誘餌或去背包製作');return false}
    if(aim.distance<1&&k.id!=='call'){g.toast('前面有阻擋，轉向空地再投');return false}
    if(k.id!=='call')s.bag[k.id]--
    s.toolReady=s.total+(k.id==='call'?6:1.35)
@@ -3399,9 +3400,19 @@ class Game{
  }
  get lure(){return activeTool(this.s)}
  get aim(){return landing(this)}
+ get nextLure(){
+   const i=tools.indexOf(this.lure)
+   for(let step=1;step<tools.length;step++){
+     const k=tools[(i+step)%tools.length]
+     if(k.id==='call'||this.s.bag[k.id]>0)return k
+   }
+   return null
+ }
  cycle(){
    this.aiming=false;
-   this.s.tool=tools[(tools.indexOf(this.lure)+1)%tools.length].id;
+   const next=this.nextLure
+   if(!next){this.toast('只剩口哨，搜物資或去背包製作誘餌');return}
+   this.s.tool=next.id;
    this.toast(this.lure.name+' · '+this.lure.tip);this.emit('save')
  }
  throwLure(){this.aiming=false;return cast(this)}
@@ -9090,7 +9101,7 @@ function diversion(s,touch){
  }
  if(sound&&!sound.answered&&s.total-sound.at<3)return '未有回應，向街口瞄準，見到金圈先放手'
  if(s.tool==='call')return '口哨喺腳下響，吹完即刻轉位'
- if(!s.bag[s.tool])return touch?'點「切換」揀其他誘餌':'按 G 換另一款誘餌'
+ if(!s.bag[s.tool])return touch?'撳投擲鍵旁邊嘅換餌掣':'按 G 換另一款誘餌'
  return touch?'向街口按住投擲鍵，見到金圈先放手':'向街口按住 F，見到金圈先放手'
 }
 const subtitles=(touch,p,s)=>[
@@ -9631,6 +9642,7 @@ function hud(g,cfg,locked){
  $('side').children[1].classList.toggle('ready',g.points>0);
  const lure=activeTool(s),cool=Math.max(0,s.toolReady-s.total),count=lure.id==='call'?'∞':s.bag[lure.id],draw=lure.id==='call'?'吹口哨':'掟'+lure.name;
  const shot=buildLabel(g,cool,count,draw);
+ const next=g.nextLure,swap=next?'換'+next.name:'剩口哨'
  const near=s.enemies.filter(e=>dist(p,e)<26);
  const danger=near.filter(hot).length,search=near.filter(e=>['search','listen','hunt'].includes(e.mode)).length,pulled=near.filter(distracted).length;
  const alert=near.reduce((a,e)=>Math.max(a,e.alert||0),0),v=alert>.055;
@@ -9641,8 +9653,11 @@ function hud(g,cfg,locked){
  const quiet=touch?$('padQuiet'):$('quiet')
  html(quiet,(touch?'':'<small>C</small>')+icon('quiet',23)+(p.sneak?'起身':'靜步'))
  quiet.classList.toggle('on',p.sneak);quiet.setAttribute('aria-pressed',p.sneak)
- html($('bait'),'<small>G</small>'+icon('rotate-ccw',17)+'切換');
- html($('throw'),'<small>F</small>'+shot);
+ html($('bait'),'<small>G</small>'+icon('rotate-ccw',17)+swap);
+ const throwButton=touch?$('rightPad').children[0]:$('throw')
+ html(throwButton,(touch?'':'<small>F</small>')+shot)
+ const tool=g.build?'build':lure.id
+ if(throwButton.dataset.tool!==tool)throwButton.dataset.tool=tool
  const build=g.build,ok=build&&g.preview().valid
  const patch=$('patch'),wall=nightFence(g,f)
  const stair=braceTarget(g,f)
@@ -9679,6 +9694,8 @@ function hud(g,cfg,locked){
  html($('buildInfo'),g.aiming||beat?'<button data-do="cancel">取消</button>':build?((build==='fence'&&!touch?`<button data-do="turn">${icon('rotate-ccw',16)}${touch?'':'R '}旋轉</button>`:'')+`<button data-do="cancel">${icon('x',16)}取消</button>`):'');
  if(touch){
    let btn=$('rightPad').children;
+   html(btn[2],icon('rotate-ccw',22)+'<span>'+swap+'</span>')
+   if(btn[2].dataset.next!==(next?.id||''))btn[2].dataset.next=next?.id||''
    btn[1].passage=passage
    btn[1].quietTarget=quietTarget
    btn[1].classList.toggle('near',!!f||!!ok);
@@ -9691,7 +9708,7 @@ function hud(g,cfg,locked){
    const tired=p.st<jumpCost
    btn[3].classList.toggle('tired',tired)
    str(btn[3].querySelector('span'),tired?'回氣':'跳躍')
-   html(btn[0],shot);btn[0].classList.toggle('aim',g.aiming)
+   btn[0].classList.toggle('aim',g.aiming)
  }
  let tip='';
  if(build)tip=touch?'對準空地或舖門，再按架設':'B 路障　E 確認　R 旋轉　右鍵取消';
@@ -9745,15 +9762,15 @@ function hud(g,cfg,locked){
  else if(s.power&&home(p))tip='冰室有電 · 清晨補充清水及廢鐵';
  else if(!night&&!p.roof&&!s.beacon&&s.starter&&!serviceDone(s)&&s.t>=9&&s.t<18)tip=touch?'打開地圖 · 揀今日街坊委託':'N 街坊委託 · 每日揀一件送返金記';
  else if(s.day===1&&!night&&s.starter&&!s.metro.loaded&&s.t>=18&&s.t<28)tip=touch?'點地圖選太子或油麻地，再點經地鐵前往':'M 地圖 · 選太子或油麻地，再選經地鐵前往'
- else if(s.day===1&&s.starter&&!night&&s.total<44&&!s.drawn)tip=touch?'按住掟罐鍵瞄準，放手引開巡邏':'按住 F 瞄準，放手投出　G 切換誘餌';
- else if(s.day===1&&s.starter&&!night&&s.total<44)tip=touch?'試下按切換，改用鬧鐘或口哨':'G 切換誘餌　Q 電筒　C 靜步';
+ else if(s.day===1&&s.starter&&!night&&s.total<44&&!s.drawn)tip=lure.id==='call'?'口哨喺腳下響，吹完即走':touch?'按住「'+draw+'」瞄準，放手引開巡邏':'按住 F 瞄準，放手投出　G 切換誘餌';
+ else if(s.day===1&&s.starter&&!night&&s.total<44)tip=touch?(next?'撳「'+swap+'」換誘餌':'口哨喺腳下響，吹完即走'):'G 切換誘餌　Q 電筒　C 靜步';
  else if(!night&&s.day===1&&s.total<56&&!s.air.cd)tip=touch?'開地圖標記金記天台入口，沿途找藍門':'M 地圖 · 標記金記天台入口，沿途找藍門';
  else if(!touch&&!locked&&s.total<60&&!night&&!dim)tip='拖曳轉向　L 鎖定滑鼠　M 地圖　I 背包';
  else if(p.water<20||p.food<20)tip=p.water<20?'缺水 · 使用清水補充':'飢餓 · 食個菠蘿包';
  else if(g.points>0&&!night&&s.t<9)tip=touch?'打開背包分配技能點':'按 I 打開背包分配技能點';
  else if(home(p)&&!night&&!s.beacon)tip=touch?'可在冰室休息至入夜':'可在冰室休息至入夜　T';
  if(touch&&innerHeight<510&&build)tip='';
- if(!cues.blocked&&!cues.gap&&!cues.urgent&&!cues.critical&&!cover&&dest.id!=='distract'&&!s.field.search&&!s.field.reboot&&count===0&&!g.rummage&&!g.build&&!danger&&!g.aiming)tip=lure.name+(touch?'用完，按切換改用口哨':'用完　G 切換誘餌或 I 製作');
+ if(!cues.blocked&&!cues.gap&&!cues.urgent&&!cues.critical&&!cover&&dest.id!=='distract'&&!s.field.search&&!s.field.reboot&&count===0&&!g.rummage&&!g.build&&!danger&&!g.aiming)tip=lure.name+(touch?'用完，撳「'+swap+'」或去背包製作':'用完　G 切換誘餌或 I 製作');
  str($('help'),tip);
  const path=trail(g),bearing=path?.next||dest,stop=path?.goal||dest
  const rel=wrap(Math.atan2(bearing.x-p.x,p.z-bearing.z)-p.yaw),d=path?.d??dist(p,stop)
@@ -9767,7 +9784,7 @@ function hud(g,cfg,locked){
 }
 function buildLabel(g,cool,n,act){
  if(g.build)return icon('hammer')+'<span>架設</span>';
- return icon(g.lure.icon)+'<span>'+(cool>0?Math.ceil(cool)+' s':act+' '+n)+'</span>'
+ return icon(g.lure.icon)+'<span>'+(n===0?g.lure.name+'用完':cool>0?g.lure.name+' '+Math.ceil(cool)+'s':act+' '+n)+'</span>'
 }
 function compass(p,rel){
  let c=$('compass').getContext('2d');c.clearRect(0,0,640,76);c.font='700 25px Arial';c.textAlign='center';c.fillStyle='#f6f5eb';
@@ -10119,7 +10136,7 @@ ${recipes.slice(3,6).map(craft).join('')}<h3>聲音誘餌</h3>${recipes.slice(6)
 }
 function guide(touch){
  let pc=[['移動、衝刺','W A S D　/　Shift'],['轉向','拖曳、方向鍵或 L 鎖定'],['靜步、電筒','C　/　Q'],['更換誘餌','G'],['瞄準、投出','按住 F 瞄準，放開投出'],['快速投出、取消','左鍵　/　右鍵'],['搜查、互動、確認','E'],['跳過路障','空白鍵'],['急救、進食、飲水','1　/　2　/　3'],['架設路障、紫外燈','B　/　V'],['旋轉、取消架設','R　/　右鍵'],['背包、地圖','I　/　M'],['冰室休息、暫停','T　/　Esc 或 P']];
- let pad=[['移動、衝刺','左搖桿推盡衝刺'],['環顧四周','右邊空白處拖動'],['衝刺急轉','推盡左搖桿，再在右邊長距離橫掃'],['靜步、電筒','右下角「靜步」、下方燈掣'],['更換誘餌','右下方切換'],['瞄準、投出','按住投擲鍵拖動，放開投出'],['翻越路障','點跳躍'],['搜查、修理、架設','移動時用畫面按鈕，停低可輕點空白處'],['食用及架設','下方快捷列'],['背包、地圖、暫停','右上方按鈕'],['休息至入夜','在冰室按休息']];
+ let pad=[['移動、衝刺','左搖桿推盡衝刺'],['環顧四周','右邊空白處拖動'],['衝刺急轉','推盡左搖桿，再在右邊長距離橫掃'],['靜步、電筒','右下角「靜步」、下方燈掣'],['更換誘餌','右下「換…」顯示下一款'],['瞄準、投出','按住投擲鍵拖動，放開投出'],['翻越路障','點跳躍'],['搜查、修理、架設','移動時用畫面按鈕，停低可輕點空白處'],['食用及架設','下方快捷列'],['背包、地圖、暫停','右上方按鈕'],['休息至入夜','在冰室按休息']];
  return `<div class="columns guide"><div>
  <h3>${icon('radio',20)}最後一班救援車</h3>
  <p>旺角封鎖後，金記冰室只收到一段斷續廣播。你要修復櫃枱上的電台，捱過七晚，在第八日清晨聯絡救援隊。</p>
@@ -10127,7 +10144,7 @@ function guide(touch){
  <h3>日落倒數</h3><p>每天有 8 分鐘探索。急搜、衝刺和被發現會累積驚動值。到 100% 就有 6 秒時間離開紅圈。靜步降得最快。入夜前 90 秒開始準備回程，趁三波攻勢之間補門。</p>
  <h3>同一目的地，兩條路</h3><p>主線開地圖，選「避開巡邏」或「較短路線」。青線沿可行的街道，羅盤菱形指向下一個轉角。琥珀段靠近巡邏，紅段有被發現的風險。地圖只估算附近的威脅，遠處仍有盲點。被追近時，羅盤會先帶你行短路，甩開追兵再繞。</p><p>按住投擲，地圖上有金圈的感染者可能會聽到。空罐落地就響，鬧鐘延遲四秒。掟到對街再靜步走，聽到聲的感染者轉向後，留意青線有冇改變。</p>
  <h3>先睇，再行</h3><p>小地圖的扇形是感染者的視野。見到琥珀色眼睛，外圈愈滿代表愈接近被發現。紅色三角代表正在追你，藍色聲波代表已被引開。留意左邊的聲量和警戒條。關掉電筒、靜步繞到背後，利用車身、牆角或結實的路障遮擋視線。電筒只能照明，開著會更容易被發現。</p>
- <h3>留條後路</h3><p>先將空罐掟去街對面，等巡邏轉身再入舖。想預留時間走位，換鬧鐘，落地 4 秒後響足 13 秒。靠近車身按互動，車響延遲 3 秒，持續 15 秒，每架車每日一次。口哨不耗物資，但會暴露你當時的位置。</p>
+ <h3>留條後路</h3><p>先將空罐掟去街對面，等巡邏轉身再入舖。想預留時間走位，左手推住搖桿，右手撳「換鬧鐘」，再按住投擲鍵瞄準。放手掟出，落地 4 秒後響足 13 秒。換餌會取消瞄準，跳過用完嘅誘餌。靠近車身按互動，車響延遲 3 秒，持續 15 秒，每架車每日一次。口哨不耗物資，但會暴露你當時的位置。</p>
  <p>畀佢見到就先繞過轉角，等佢失去視線。貼身追你時，佢未必理會誘餌。站著快搜會發出聲響，靜步輕搜需時較長。${touch?'左手推住搖桿，右手撳「靜步」。到箱前將搖桿推返中間停低，見到「輕搜」先撳。撳「起身」就可以再跑。':''}移開或受傷會中斷搜查。</p>
  <h3>借聲快搜</h3><p>向對街掟鬧鐘，行到物資箱前，站著等提示由「再等」轉成藍色「掩聲中」，即按${touch?'「借聲」':' E '}開箱。按下嗰刻就計，唔使等放手。聲音傳播距離會縮短六成。空罐只有落地一下，鬧鐘、車響、門鈴和地鐵廣播有多次機會。隔牆要更近先有效。口哨唔得。怪物仍然睇到你，貼得太近就改用靜步輕搜。</p>
  <h3>日間搜查</h3><p>金色菱形標示補給，青色標示電台和零件。到電器舖、五金行、藥房搜齊三件零件，再回冰室。打開地圖可選目的地。物資箱每隔兩日補貨。</p>
@@ -10633,7 +10650,10 @@ function action(a){
     // Keep the current view angle, but stop adding sprint turn acceleration.
     if(touchLook&&!touchLook.mouse){touchLook.tap=false;touchLook.span=0}
     break;
-  case 'bait':holdId=holdAim=null;g.cycle();break;
+  case 'bait':
+    holdId=holdAim=null
+    if(touchLook)touchLook.tap=false
+    g.cycle();break;
   case 'jump':g.jumpUp();break;
   case 'hold':if(g.build)g.place();else g.throwLure();break
  }
@@ -10641,7 +10661,7 @@ function action(a){
 }
 // A steering thumb can prevent a second touch from ever producing a click.
 // Use the same rule on down and click, including a click after the label changes.
-const onContact=a=>a==='jump'||(cfg.touch&&a==='quiet')
+const onContact=a=>a==='jump'||(cfg.touch&&(a==='quiet'||a==='bait'))
 document.addEventListener('click',e=>{
  let btn=e.target.closest('[data-do]');
  if(onContact(btn?.dataset.do)&&(e.detail||e.pointerType))return
@@ -10672,10 +10692,18 @@ document.addEventListener('pointerdown',e=>{
  let b=e.target.closest('button');
  if(b&&touchLook&&!touchLook.mouse)touchLook.tap=false
  if(onContact(b?.dataset.do)&&e.button===0&&!b.disabled){
-   e.preventDefault();action(b.dataset.do);return
+   e.preventDefault()
+   // Never switch to a whistle while the player still sees 換鬧鐘.
+   if(b.dataset.do==='bait'&&b.dataset.next!==undefined&&b.dataset.next!==(g.nextLure?.id||'')){
+     lastHud=0;return
+   }
+   action(b.dataset.do);return
  }
  if(b?.dataset.do==='hold'){
-   e.preventDefault();beginAim(e,b);return
+   e.preventDefault()
+   // A whistle reveals the player's position. Require the new label first.
+   if(!g.build&&g.lure.id==='call'&&b.dataset.tool!=='call'){lastHud=0;return}
+   beginAim(e,b);return
  }
  if(b)return;
  if(e.target.closest('#stick')){
